@@ -116,7 +116,83 @@ function App() {
   const [subscribed, setSubscribed] = useState(false);
   const [tour, setTour] = useState(0);
   const [menu, setMenu] = useState(false);
+  const [ebooks, setEbooks] = useState([]);
+const [ebooksPage, setEbooksPage] = useState(1);
+const [ebooksLoading, setEbooksLoading] = useState(false);
+const [ebookAuthorFilter, setEbookAuthorFilter] = useState("");
 
+// Research Papers catalogue
+const [researchPapers, setResearchPapers] = useState([]);
+const [papersLoading, setPapersLoading] = useState(false);
+const [papersPage, setPapersPage] = useState(1);
+
+  // Load 50 real published research papers
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadResearchPapers = async () => {
+      setPapersLoading(true);
+
+      try {
+        const response = await fetch(
+          "https://api.openalex.org/works?search=computer+science+artificial+intelligence+machine+learning+cybersecurity&filter=type:article,open_access.is_oa:true,from_publication_date:2020-01-01&sort=relevance_score:desc&per_page=50"
+        );
+
+        if (!response.ok) {
+          throw new Error("Research Papers API failed");
+        }
+
+        const data = await response.json();
+
+        const images = [
+          "https://images.unsplash.com/photo-1677442136019-21780ecad995?w=700",
+          "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=700",
+          "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?w=700",
+          "https://images.unsplash.com/photo-1518770660439-4636190af475?w=700",
+          "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=700"
+        ];
+
+        const papers = (data.results || [])
+          .filter(p => p.title && p.authorships?.length)
+          .slice(0, 50)
+          .map((p, index) => ({
+            title: p.title,
+            author: p.authorships
+              .slice(0, 3)
+              .map(a => a.author?.display_name)
+              .filter(Boolean)
+              .join(", "),
+            subject: p.primary_topic?.display_name || "Computer Science",
+            year: p.publication_year || "N/A",
+            image: images[index % images.length],
+            url:
+              p.doi ||
+              p.primary_location?.landing_page_url ||
+              p.id
+          }));
+
+        if (!cancelled) {
+          setResearchPapers(papers);
+        }
+      } catch (error) {
+        console.error("Research Papers loading error:", error);
+        if (!cancelled) setResearchPapers([]);
+      } finally {
+        if (!cancelled) setPapersLoading(false);
+      }
+    };
+
+    loadResearchPapers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+// Authors catalogue
+const [authors, setAuthors] = useState([]);
+const [authorsLoading, setAuthorsLoading] = useState(false);
+const [authorsPage, setAuthorsPage] = useState(1);
   useEffect(() => {
     localStorage.setItem("lf-favs", JSON.stringify(favs));
   }, [favs]);
@@ -134,6 +210,87 @@ function App() {
     localStorage.setItem("lf-reviews", JSON.stringify(reviews));
   }, [reviews]);
 
+// Load up to 1,000 unique E-Books with cover images
+useEffect(() => {
+  let cancelled = false;
+
+  const loadEbooks = async () => {
+    setEbooksLoading(true);
+
+    try {
+      const allBooks = [];
+      const seen = new Set();
+
+      for (let pageNumber = 1; pageNumber <= 30; pageNumber++) {
+        const url = new URL("https://openlibrary.org/search.json");
+
+        url.searchParams.set("q", "ebook_access:public");
+        url.searchParams.set(
+          "fields",
+          "key,title,author_name,first_publish_year,cover_i,subject,ebook_access"
+        );
+        url.searchParams.set("limit", "100");
+        url.searchParams.set("page", String(pageNumber));
+
+        const response = await fetch(url.toString());
+
+        if (!response.ok) {
+          throw new Error("E-Books could not be loaded");
+        }
+
+        const data = await response.json();
+
+        const newBooks = (data.docs || [])
+          .filter(book =>
+            book.key &&
+            book.title &&
+            book.cover_i &&
+            !seen.has(book.key)
+          )
+          .map(book => {
+            seen.add(book.key);
+
+            return {
+              id: book.key,
+              title: book.title,
+              author: book.author_name?.[0] || "Unknown Author",
+              year: book.first_publish_year || "Not available",
+              cover: `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg`,
+              category: book.subject?.[0] || "General",
+              subjects: book.subject || [],
+              readUrl: `https://openlibrary.org${book.key}`
+            };
+          });
+
+        allBooks.push(...newBooks);
+
+        if (cancelled || allBooks.length >= 1000) break;
+        if (!data.docs || data.docs.length < 100) break;
+      }
+
+      if (!cancelled) {
+        setEbooks(allBooks.slice(0, 1000));
+      }
+    } catch (error) {
+      console.error("E-Books API error:", error);
+
+      if (!cancelled) {
+        setEbooks([]);
+      }
+    } finally {
+      if (!cancelled) {
+        setEbooksLoading(false);
+      }
+    }
+  };
+
+  loadEbooks();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
+
   const filtered = useMemo(() => {
     let a = books.filter(
       b =>
@@ -149,7 +306,74 @@ function App() {
 
     return a;
   }, [query, cat, sort]);
+const availableAuthors = useMemo(() => {
+  const authorMap = new Map();
 
+  ebooks.forEach(book => {
+    const name = book.author?.trim();
+
+    if (name && name !== "Unknown Author") {
+      const key = name.toLowerCase();
+
+      if (!authorMap.has(key)) {
+        authorMap.set(key, {
+          name,
+          books: []
+        });
+      }
+
+      authorMap.get(key).books.push(book);
+    }
+  });
+
+  return Array.from(authorMap.values());
+}, [ebooks]);
+useEffect(() => {
+  let cancelled = false;
+
+  const loadAuthorProfiles = async () => {
+    setAuthorsLoading(true);
+
+    const profiles = await Promise.all(
+      availableAuthors.slice(0, 30).map(async author => {
+        try {
+          const response = await fetch(
+            `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(author.name)}`
+          );
+
+          if (!response.ok) throw new Error("Profile unavailable");
+
+          const data = await response.json();
+
+          return {
+            ...author,
+            bio: data.extract || "Explore this author's available books.",
+            photo: data.thumbnail?.source || ""
+          };
+        } catch {
+          return {
+            ...author,
+            bio: "Explore this author's available books.",
+            photo: ""
+          };
+        }
+      })
+    );
+
+    if (!cancelled) {
+      setAuthors(profiles);
+      setAuthorsLoading(false);
+    }
+  };
+
+  if (availableAuthors.length) {
+    loadAuthorProfiles();
+  }
+
+  return () => {
+    cancelled = true;
+  };
+}, [availableAuthors]);
   const go = p => {
     setPage(p);
     setChosen(null);
@@ -160,11 +384,21 @@ function App() {
   const toggle = (arr, set, id) =>
     set(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id]);
 
-  const nav = [
-    "Home","Books","Categories","New Arrivals","Popular Books",
-    "Favourites","Reading List","About","Services",
-    "Events & Blog","Virtual Tour","Contact"
-  ];
+const nav = [
+  "Home",
+  "Books",
+  "E-Books",
+  "Research Papers",
+  "Authors",
+  "Donate a Book",
+  "About",
+  "Services",
+  "Events & Blog",
+  "Virtual Tour",
+  "Contact",
+  "Signup",
+  "Login"
+];
 
   const header = (tag, title, desc, action) => (
     <div className="section-head">
@@ -345,7 +579,66 @@ function App() {
       </main>
     );
   }
+else if (page === "Signup") {
+  content = (
+    <main className="container auth-page">
+      <div className="auth-card">
+        <small className="eyebrow">JOIN LIBRENTIS</small>
+        <h1>Create Your Account</h1>
+        <p>Join our reading community and explore new books.</p>
 
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          alert("Signup is a frontend demo. Account registration is not connected yet.");
+        }}>
+          <label>Full Name</label>
+          <input type="text" placeholder="Enter your full name" required />
+
+          <label>Email Address</label>
+          <input type="email" placeholder="Enter your email" required />
+
+          <label>Password</label>
+          <input type="password" placeholder="Create a password" required />
+
+          <button className="btn" type="submit">Create Account</button>
+        </form>
+
+        <p>Already have an account?
+          <button className="auth-link" onClick={() => go("Login")}> Login</button>
+        </p>
+      </div>
+    </main>
+  );
+}
+
+else if (page === "Login") {
+  content = (
+    <main className="container auth-page">
+      <div className="auth-card">
+        <small className="eyebrow">WELCOME BACK</small>
+        <h1>Login to Librentis</h1>
+        <p>Continue your reading journey with us.</p>
+
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          alert("Login is a frontend demo. Authentication is not connected yet.");
+        }}>
+          <label>Email Address</label>
+          <input type="email" placeholder="Enter your email" required />
+
+          <label>Password</label>
+          <input type="password" placeholder="Enter your password" required />
+
+          <button className="btn" type="submit">Login</button>
+        </form>
+
+        <p>Don't have an account?
+          <button className="auth-link" onClick={() => go("Signup")}> Sign Up</button>
+        </p>
+      </div>
+    </main>
+  );
+}
   else if (page === "Home") {
     content = (
       <>
@@ -646,7 +939,275 @@ function App() {
     );
   }
 
-  else {
+
+ 
+else if (page === "E-Books") {
+  content = (
+    <main className="container content">
+      <div className="page-title">
+        <small className="eyebrow">DIGITAL LIBRARY</small>
+        <h1>Explore <em>E-Books.</em></h1>
+        <p>Discover books with real cover images from our digital collection.</p>
+      </div>
+
+      <p className="result-count">
+        {ebooksLoading
+          ? `Loading books... ${ebooks.length} loaded`
+          : `${ebooks.length.toLocaleString()} E-Books loaded`}
+      </p>
+
+      {ebooksLoading && ebooks.length === 0 ? (
+        <div className="empty">
+          <h3>Loading your digital library...</h3>
+          <p>Please wait while book covers and details are fetched.</p>
+        </div>
+      ) : ebooks.length > 0 ? (
+        <div className="book-grid">
+   {ebooks.map(book => (
+            <article className="book-card" key={book.id}>
+              <div className="book-art" style={{ height: "300px", padding: "12px" }}>
+                <img
+                  src={book.cover}
+                  alt={book.title}
+                  loading="lazy"
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain"
+                  }}
+                />
+              </div>
+
+              <div className="book-info">
+                <small className="eyebrow">{book.category}</small>
+                <h3>{book.title}</h3>
+                <p>{book.author}</p>
+                <p>{book.year}</p>
+
+                <a
+                  className="btn"
+                  href={book.readUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Read Online ↗
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="empty">
+          <h3>No E-Books loaded</h3>
+          <p>Check your internet connection and refresh the page.</p>
+        </div>
+      )}
+    </main>
+  );
+}
+
+
+
+else if (page === "Research Papers") {
+  const papers = researchPapers;
+
+  content = (
+    <main className="container content">
+      <div className="page-title">
+        <small className="eyebrow">ACADEMIC COLLECTION</small>
+        <h1>Research <em>Papers.</em></h1>
+        <p>Explore academic research, technology and knowledge.</p>
+      </div>
+
+      <div className="book-grid research-grid">
+        {papers.map((paper, index) => (
+          <article className="book-card research-card" key={index}>
+            <div className="book-art research-art">
+              <img
+                src={paper.image}
+                alt={paper.title}
+                loading="lazy"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  borderRadius: "8px"
+                }}
+              />
+            </div>
+
+            <div className="book-info">
+              <small className="eyebrow">{paper.subject}</small>
+              <h3>{paper.title}</h3>
+              <p>{paper.author}</p>
+              <p>{paper.year}</p>
+              <p>{paper.description}</p>
+              <button
+               className="btn research-paper-button"
+                onClick={() => alert("Full research paper will be added soon.")}
+              >
+                View Paper
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+
+else if (page === "Authors") {
+  const openAuthorBooks = (name) => {
+    setEbookAuthorFilter(name);
+    go("E-Books");
+  };
+
+  content = (
+    <main className="container content">
+      <div className="page-title">
+        <small className="eyebrow">MEET THE WRITERS</small>
+        <h1>Our <em>Authors.</em></h1>
+        <p>Discover talented writers and explore their available books.</p>
+      </div>
+
+      {authorsLoading && authors.length === 0 ? (
+        <div className="empty">
+          <h3>Loading author profiles...</h3>
+          <p>Please wait while author photos and biographies load.</p>
+        </div>
+      ) : authors.length > 0 ? (
+        <div className="book-grid">
+          {authors.map((author, index) => (
+            <article className="book-card" key={author.name}>
+              <button
+                onClick={() => openAuthorBooks(author.name)}
+                style={{
+                  border: "none",
+                  padding: 0,
+                  background: "transparent",
+                  cursor: "pointer",
+                  width: "100%"
+                }}
+              >
+                <div
+                  style={{
+                    height: "280px",
+                    background: "#e8eee8",
+                    display: "flex",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    overflow: "hidden"
+                  }}
+                >
+                  {author.photo ? (
+                    <img
+                      src={author.photo}
+                      alt={author.name}
+                      loading="lazy"
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover"
+                      }}
+                    />
+                  ) : (
+                    <span style={{
+                      fontSize: "75px",
+                      color: "#315b48"
+                    }}>
+                      {author.name.charAt(0)}
+                    </span>
+                  )}
+                </div>
+              </button>
+
+             <div className="book-info" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                <small className="eyebrow">AUTHOR</small>
+                <h3>{author.name}</h3>
+                <p>{author.bio}</p>
+                <small>
+                  {author.books.length} available books
+                </small>
+
+                <button
+                  className="btn"
+               style={{ marginTop: "auto", width: "100%" }}
+                  onClick={() => openAuthorBooks(author.name)}
+                >
+                  View All Books →
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="empty">
+          <h3>No authors available yet</h3>
+          <p>Author profiles will appear when E-Books finish loading.</p>
+        </div>
+      )}
+    </main>
+  );
+}
+else if (page === "Donate a Book") {
+  content = (
+    <main className="container content">
+      <div className="page-title">
+        <small className="eyebrow">SHARE THE JOY OF READING</small>
+        <h1>Donate a Book</h1>
+        <p>Share your books with readers and support our library community.</p>
+      </div>
+
+      <form className="contact" onSubmit={(e) => {
+        e.preventDefault();
+        alert("Thank you! Your book donation request has been submitted as a frontend demo.");
+        e.target.reset();
+      }}>
+        <label>Your Name</label>
+        <input type="text" placeholder="Enter your full name" required />
+
+        <label>Email Address</label>
+        <input type="email" placeholder="Enter your email" required />
+
+        <label>Book Title</label>
+        <input type="text" placeholder="Enter book title" required />
+
+        <label>Author Name</label>
+        <input type="text" placeholder="Enter author name" required />
+
+        <label>Book Category</label>
+        <select required defaultValue="">
+          <option value="" disabled>Select category</option>
+          <option>Fiction</option>
+          <option>Education</option>
+          <option>Technology</option>
+          <option>Research</option>
+          <option>Other</option>
+        </select>
+
+        <label>Book Condition</label>
+        <select required defaultValue="">
+          <option value="" disabled>Select condition</option>
+          <option>Brand New</option>
+          <option>Like New</option>
+          <option>Good</option>
+          <option>Used</option>
+        </select>
+
+        <label>Upload Book Cover (Optional)</label>
+        <input type="file" accept="image/*" />
+
+        <label>Additional Details</label>
+        <textarea placeholder="Tell us about your book..." rows="4" />
+
+        <button className="btn" type="submit">Submit Donation</button>
+      </form>
+    </main>
+  );
+}
+
+ else if (page === "Contact") {
     content = (
       <main className="container content">
         <div className="page-title">

@@ -1282,3 +1282,605 @@ footer {
   flex-wrap: wrap;
   gap: 14px;
 }
+
+/* ===== LIBRENTIS SIGNUP & LOGIN ===== */
+
+.auth-page {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 65px 20px;
+  min-height: 520px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 480px;
+  padding: 42px;
+  background: var(--card, #fffefa);
+  border: 1px solid rgba(25, 75, 59, 0.14);
+  border-radius: 18px;
+  box-shadow: 0 15px 45px rgba(20, 50, 40, 0.08);
+}
+
+.auth-card h1 {
+  font-size: clamp(30px, 5vw, 44px);
+  margin: 12px 0;
+  text-align: center;
+}
+
+.auth-card > p {
+  text-align: center;
+  color: #718078;
+  margin-bottom: 25px;
+}
+
+.auth-card .eyebrow {
+  display: block;
+  text-align: center;
+  letter-spacing: 3px;
+  color: #b58a4b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auth-card form label {
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.auth-card form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 15px;
+  border: 1px solid #d9dfd8;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 15px;
+  outline: none;
+}
+
+.auth-card form input:focus {
+  border-color: #194b3b;
+  box-shadow: 0 0 0 3px rgba(25, 75, 59, 0.1);
+}
+
+.auth-card form .btn {
+  width: 100%;
+  margin-top: 15px;
+  padding: 15px;
+  border: none;
+  border-radius: 8px;
+  background: #194b3b;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.auth-card form .btn:hover {
+  background: #28634e;
+}
+
+.auth-link {
+  border: none;
+  background: transparent;
+  color: #194b3b;
+  font-weight: 700;
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 600px) {
+  .auth-card {
+    padding: 28px 20px;
+  }
+
+  .auth-page {
+    padding: 35px 15px;
+  }
+}
+
+/* ===== LIBRENTIS DIGITAL LIBRARY CARDS ===== */
+
+
+.catalog {
+  display: grid;
+  width: 100%;
+  max-width: 1400px;
+  margin: 35px auto 0;
+  padding: 0 24px;
+  box-sizing: border-box;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+  align-items: stretch;
+}
+
+.catalog > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1000px) {
+  .catalog {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0 14px;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 450px) {
+  .catalog {
+    grid-template-columns: 1fr;
+  }
+}
+
+.book-card {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px !important;
+  border: 1px solid #e7e5dc;
+  border-radius: 12px;
+  background: #fffefa;
+  box-shadow: 0 5px 18px rgba(25, 75, 59, 0.07);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+
+.book-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 12px 25px rgba(25, 75, 59, .12);
+}
+
+.book-card .fallback-cover {
+  width: 100%;
+  height: 245px;
+  min-height: 245px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: linear-gradient(145deg, #194b3b, #326b53);
+  color: #fffefa;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 22px;
+  overflow: hidden;
+}
+
+.book-card .fallback-cover span {
+  color: #e3c28c;
+  font-size: 10px;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+
+.book-card .fallback-cover h3 {
+  color: #fffefa;
+  font-family: Georgia, serif;
+  font-size: 21px;
+  line-height: 1.35;
+}
+
+.book-card > h3 {
+  font-size: 17px;
+  margin: 5px 0 0;
+  line-height: 1.4;
+}
+
+.book-card p,
+.book-card small {
+  margin: 0;
+  color: #718078;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Smaller and properly placed action buttons */
+
+.book-card .btn {
+  align-self: flex-start;
+  width: auto;
+  min-width: 115px;
+  padding: 10px 17px !important;
+  margin-top: auto;
+  border-radius: 6px;
+  font-size: 12px;
+  min-height: 40px;
+}
+
+/* ===== DONATE BOOK FORM ===== */
+
+.contact {
+  width: 100%;
+  max-width: 680px;
+  margin: 35px auto 60px;
+  padding: 35px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #fffefa;
+  border: 1px solid #e7e5dc;
+  border-radius: 12px;
+  box-shadow: 0 8px 25px rgba(25, 75, 59, .06);
+}
+
+.contact label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #194b3b;
+  margin-top: 8px;
+}
+
+.contact input,
+.contact select,
+.contact textarea {
+  width: 100%;
+  max-width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid #dedfd6;
+  border-radius: 6px;
+  background: #fff;
+  color: #294438;
+  font: inherit;
+  font-size: 14px;
+}
+
+.contact textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.contact input:focus,
+.contact select:focus,
+.contact textarea:focus {
+  outline: none;
+  border-color: #194b3b;
+  box-shadow: 0 0 0 3px rgba(25, 75, 59, .08);
+}
+
+.contact input[type="file"] {
+  padding: 10px;
+}
+
+.contact .btn {
+  align-self: flex-start;
+  margin-top: 15px;
+  padding: 13px 25px;
+}
+
+/* Responsive layout */
+
+@media (max-width: 1000px) {
+  .catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 550px) {
+  .catalog {
+    grid-template-columns: 1fr;
+  }
+
+  .contact {
+    padding: 20px;
+  }
+}
+
+/* ===== LIBRENTIS CATALOGUE LAYOUT FIX ===== */
+
+.catalog {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+  width: 100%;
+  align-items: stretch;
+  margin: 35px auto;
+}
+
+.book-card {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.cover {
+  width: 100%;
+  height: 350px;
+  min-height: 350px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.fallback-cover {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-sizing: border-box;
+  padding: 20px;
+}
+
+.book-card h3,
+.book-card p,
+.book-card small {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .catalog {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .cover {
+    height: 280px;
+    min-height: 280px;
+  }
+}
+
+@media (max-width: 480px) {
+  .catalog {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== LIBRENTIS BOOK PLACEMENT FIX ===== */
+
+.catalog {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 24px !important;
+  width: 100% !important;
+  max-width: 1200px !important;
+  margin: 35px auto !important;
+  align-items: stretch !important;
+}
+
+.book-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  text-align: left !important;
+}
+
+.book-card .cover {
+  display: block !important;
+  width: 100% !important;
+  height: 245px !important;
+  min-height: 245px !important;
+  overflow: hidden !important;
+  margin: 0 auto 12px !important;
+}
+
+.book-card .cover img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  object-position: center !important;
+}
+
+.book-card .fallback-cover {
+  width: 100% !important;
+  height: 245px !important;
+  min-height: 245px !important;
+}
+
+@media (max-width: 900px) {
+  .catalog {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 650px) {
+  .catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .catalog {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ===== FINAL FIX: LIBRENTIS CATALOG PAGE ===== */
+
+/* Main catalogue page must remain a normal full-width container */
+main.catalog {
+  display: block !important;
+  width: min(1160px, calc(100% - 44px)) !important;
+  max-width: 1160px !important;
+  margin: 0 auto !important;
+  padding: 60px 0 80px !important;
+  box-sizing: border-box !important;
+}
+
+/* Keep the page heading and result count in normal flow */
+main.catalog > .page-title,
+main.catalog > .tools,
+main.catalog > .pills,
+main.catalog > .result-count {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* Only the actual books collection should use a grid */
+main.catalog .book-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 24px !important;
+  width: 100% !important;
+}
+
+/* Keep book cards and their text at proper sizes */
+main.catalog .book-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+
+main.catalog .book-card .cover {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 245px !important;
+  min-height: 245px !important;
+}
+
+main.catalog .book-card h3,
+main.catalog .book-card p,
+main.catalog .book-card small {
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+
+@media (max-width: 1000px) {
+  main.catalog .book-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 700px) {
+  main.catalog .book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+  }
+}
+
+@media (max-width: 420px) {
+  main.catalog .book-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ===== PROFESSIONAL SEARCH & FILTER BAR ===== */
+
+.tools {
+  display: grid !important;
+  grid-template-columns: 1.6fr 1fr 1fr !important;
+  gap: 14px !important;
+  width: 100% !important;
+  max-width: 850px !important;
+  margin: 30px auto !important;
+  align-items: center !important;
+}
+
+.tools input,
+.tools select {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 56px !important;
+  padding: 0 18px !important;
+  border: 1px solid #dedfd6 !important;
+  border-radius: 9px !important;
+  background: #fffefa !important;
+  color: #294438 !important;
+  font-size: 14px !important;
+  font-family: 'DM Sans', sans-serif !important;
+  box-shadow: 0 4px 14px rgba(25, 75, 59, 0.05) !important;
+  transition: all .2s ease !important;
+}
+
+.tools input:focus,
+.tools select:focus {
+  outline: none !important;
+  border-color: #b58a50 !important;
+  box-shadow: 0 0 0 3px rgba(181, 138, 80, 0.12) !important;
+}
+
+.tools input::placeholder {
+  color: #89948d !important;
+}
+
+@media (max-width: 650px) {
+  .tools {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+}
+/* Research Paper Cards - Equal Button Alignment */
+.book-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.book-card .btn {
+  margin-top: auto;
+  align-self: flex-start;
+}
+/* Research Papers: equal card and button alignment */
+.book-card:has(.research-paper-button) {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 540px;
+}
+
+.book-card:has(.research-paper-button) > div:last-child {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.research-paper-button {
+  margin-top: auto !important;
+  align-self: flex-start;
+}
