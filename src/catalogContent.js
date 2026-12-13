@@ -25,8 +25,13 @@ async function readStaticFullText(type, identity) {
   const source = catalogSources[type];
   const response = await fetch(`/fulltext/${source.files}/${encodeURIComponent(identity)}.json.gz`);
   if (!response.ok) return null;
+  if (/\btext\/html\b/i.test(response.headers.get("content-type") || "")) return null;
 
   const bytes = new Uint8Array(await response.arrayBuffer());
+  // Vercel's SPA rewrite can return index.html with HTTP 200 for an absent asset.
+  const prefix = new TextDecoder().decode(bytes.subarray(0, 32)).trimStart().toLowerCase();
+  if (prefix.startsWith("<!doctype html") || prefix.startsWith("<html")) return null;
+
   const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
   let jsonBytes = bytes;
   if (isGzip) {
@@ -37,7 +42,11 @@ async function readStaticFullText(type, identity) {
     jsonBytes = new Uint8Array(await new Response(stream).arrayBuffer());
   }
 
-  return JSON.parse(new TextDecoder().decode(jsonBytes));
+  const record = JSON.parse(new TextDecoder().decode(jsonBytes));
+  if (String(record?._id || "") !== String(identity)) {
+    throw new Error("The exported full-text file does not match the requested catalog record.");
+  }
+  return record;
 }
 
 /** Load a catalog detail without requiring a running API in the deployed frontend. */
