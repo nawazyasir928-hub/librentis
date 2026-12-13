@@ -1,0 +1,9 @@
+node_modules
+.env
+*.log
+*progress*.json
+*Checkpoint*.json
+seed*.js
+import*.js
+cleanup*.js
+remove*.js
