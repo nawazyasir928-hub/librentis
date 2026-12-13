@@ -394,6 +394,7 @@ const cats = useMemo(() => ["All", ...new Set(booksData.map((book) => book.categ
 const [readerLoading, setReaderLoading] = useState(false);
 const [readerError, setReaderError] = useState("");
 const [booksLoading, setBooksLoading] = useState(true);
+const [catalogUnavailable, setCatalogUnavailable] = useState(false);
 
 useEffect(() => {
   const socket = io({ path: "/socket.io/", transports: ["websocket"], reconnection: true });
@@ -424,6 +425,7 @@ useEffect(() => {
       if (!response.ok) throw new Error("Books API failed");
 
       const data = await response.json();
+      if (!cancelled) setCatalogUnavailable(false);
 
       const normalizedBooks = data.map((book) => ({
         ...book,
@@ -441,6 +443,7 @@ useEffect(() => {
       }
     } catch (error) {
       console.error("Books loading error:", error);
+      if (!cancelled) setCatalogUnavailable(true);
     } finally {
       if (!cancelled) setBooksLoading(false);
     }
@@ -2011,6 +2014,10 @@ else if (page === "Donate a Book") {
           </div>
         </div>
       </header>
+
+      {catalogUnavailable && <aside className="catalog-unavailable" role="status">
+        <strong>Live catalog temporarily unavailable.</strong> Librentis is still available, but catalog-backed pages need a connection to the library service.
+      </aside>}
 
       {libraryActivity && <aside className="library-activity-toast" role="status" aria-live="polite">
         <span><b>Live library update</b><br />{libraryActivity.title} was {libraryActivity.action} ({libraryActivity.resource}).</span>
