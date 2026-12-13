@@ -421,7 +421,7 @@ useEffect(() => {
 
   const loadBooks = async () => {
     try {
-      const response = await fetch("/api/books");
+const response = await fetch("/catalog/books.json");
       if (!response.ok) throw new Error("Books API failed");
 
       const data = await response.json();
@@ -689,7 +689,7 @@ const openResearchPaper = async (paper) => {
     setPapersLoading(true);
 
     try {
-      const response = await fetch("/api/research-papers");
+const response = await fetch("/catalog/research-papers.json");
 
       if (!response.ok) {
         throw new Error("Research Papers API failed");
@@ -744,7 +744,7 @@ const [selectedAuthor, setSelectedAuthor] = useState(null);
   const loadAuthors = async () => {
     setAuthorsLoading(true);
     try {
-      const response = await fetch("/api/authors");
+const response = await fetch("/catalog/authors.json");
       if (!response.ok) throw new Error("Authors API failed");
       const data = await response.json();
       if (!cancelled) setAuthors(data);
@@ -793,7 +793,7 @@ useEffect(() => {
   const loadEbooks = async () => {
     setEbooksLoading(true);
     try {
-      const response = await fetch("/api/ebooks");
+const response = await fetch("/catalog/ebooks.json");
       if (!response.ok) throw new Error("E-Books API failed");
       const data = await response.json();
       const normalizedEbooks = data.map((book) => ({
