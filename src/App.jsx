@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { escapeRegExp, findEBookSearchMatches, paginateEBookText } from "./ebookReaderUtils.js";
+import { apiFetch, socketEndpoint } from "./apiClient.js";
+import { loadCatalogDetail } from "./catalogContent.js";
 import verifiedAuthorPhotos from "./verifiedAuthorPhotos.js";
 import "./App.css";
 
@@ -397,7 +399,7 @@ const [booksLoading, setBooksLoading] = useState(true);
 const [catalogUnavailable, setCatalogUnavailable] = useState(false);
 
 useEffect(() => {
-  const socket = io({ path: "/socket.io/", transports: ["websocket"], reconnection: true });
+  const socket = io(socketEndpoint || undefined, { path: "/socket.io/", transports: ["websocket"], reconnection: true });
   const handleActivity = (activity) => setLibraryActivity(activity);
   const handleConnect = () => setRealtimeStatus("connected");
   const handleDisconnect = () => setRealtimeStatus("reconnecting");
@@ -468,15 +470,10 @@ useEffect(() => {
     setReaderError("");
 
     try {
-      const response = await fetch(`/api/books/${chosen._id}`);
-
-      if (!response.ok) {
-        throw new Error("Book text could not be loaded.");
-      }
-
-      const data = await response.json();
+      const data = await loadCatalogDetail("books", chosen._id, chosen);
 
       if (!cancelled) {
+        setChosen((current) => current?._id === chosen._id ? { ...current, ...data } : current);
         setReaderText(data.fullText || "");
       }
     } catch (error) {
@@ -538,12 +535,12 @@ useEffect(() => {
     localStorage.setItem(`${prefix}:list`, JSON.stringify(list));
     localStorage.setItem(`${prefix}:reviews`, JSON.stringify(reviews));
     const reviewRows = Object.entries(reviews).flatMap(([bookId, entries]) => entries.map((entry) => ({ bookId, rating: Number(entry.rating), text: String(entry.text || ""), createdAt: entry.createdAt || entry.date })));
-    fetch("/api/users/me/library", { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorites: favs.map(String), readingList: list.map(String), reviews: reviewRows }) }).catch(() => {});
+    apiFetch("/api/users/me/library", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorites: favs.map(String), readingList: list.map(String), reviews: reviewRows }) }).catch(() => {});
   }, [favs, list, reviews, authUser?.id]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/auth/me", { credentials: "include" }).then(async (response) => {
+    apiFetch("/api/auth/me").then(async (response) => {
       if (!response.ok) return null;
       return (await response.json()).user;
     }).then((user) => { if (!cancelled && user) setAuthUser(user); }).catch(() => {});
@@ -554,7 +551,7 @@ useEffect(() => {
     if (!authUser) { librarySyncReady.current = false; return; }
     let cancelled = false;
     librarySyncReady.current = false;
-    fetch("/api/users/me/library", { credentials: "include" }).then(async (response) => {
+    apiFetch("/api/users/me/library").then(async (response) => {
       if (!response.ok) throw new Error("Could not load your saved library.");
       return response.json();
     }).then(async (saved) => {
@@ -581,7 +578,7 @@ useEffect(() => {
       localStorage.setItem(`${prefix}:favs`, JSON.stringify(mergedFavs));
       localStorage.setItem(`${prefix}:list`, JSON.stringify(mergedList));
       localStorage.setItem(`${prefix}:reviews`, JSON.stringify(mergedReviews));
-      const syncResponse = await fetch("/api/users/me/library", { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorites: mergedFavs.map(String), readingList: mergedList.map(String), reviews: allReviews }) });
+      const syncResponse = await apiFetch("/api/users/me/library", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorites: mergedFavs.map(String), readingList: mergedList.map(String), reviews: allReviews }) });
       if (!syncResponse.ok) throw new Error("Your saved library could not be synchronized.");
       localStorage.setItem("lf-guest-library-migrated", "true");
       librarySyncReady.current = true;
@@ -593,7 +590,7 @@ useEffect(() => {
     event.preventDefault();
     setAuthMessage("");
     try {
-      const response = await fetch(`/api/auth/${mode}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: authName, email: authEmail, password: authPassword }) });
+      const response = await apiFetch(`/api/auth/${mode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: authName, email: authEmail, password: authPassword }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Authentication failed.");
       setAuthUser(result.user); setAuthPassword(""); setAuthMessage("You are signed in."); setPage("Home");
@@ -601,7 +598,7 @@ useEffect(() => {
   };
 
   const signOut = async () => {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
+    await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setFavs(readLocalLibrary("lf-favs", []));
     setList(readLocalLibrary("lf-list", []));
     setReviews(readLocalLibrary("lf-reviews", {}));
@@ -653,28 +650,17 @@ const [papersLoading, setPapersLoading] = useState(false);
 const [selectedResearchPaper, setSelectedResearchPaper] = useState(null);
 const [researchPaperLoading, setResearchPaperLoading] = useState(false);
 const openResearchPaper = async (paper) => {
+  const requestId = ++routeRequest.current;
+  setPage("Research Papers");
+  setResearchReaderOpen(false);
+  pushBrowserRoute(`/paper/${encodeURIComponent(paper._id)}`);
+  setSelectedResearchPaper(paper);
+  setResearchPaperLoading(true);
   try {
-    setPage("Research Papers");
-    setResearchReaderOpen(false);
-    pushBrowserRoute(`/paper/${encodeURIComponent(paper._id)}`);
-    const requestId = routeRequest.current;
-    setResearchPaperLoading(true);
-    setSelectedResearchPaper(null);
-
-    const response = await fetch(
-      `/api/research-papers/${paper._id}`
-    );
-
-    if (!response.ok) {
-      throw new Error("Unable to load research paper");
-    }
-
-    const fullPaper = await response.json();
+    const fullPaper = await loadCatalogDetail("papers", paper._id, paper);
     if (requestId === routeRequest.current) setSelectedResearchPaper(fullPaper);
-
   } catch (error) {
     console.error("Research paper error:", error);
-    alert("Research paper could not be loaded.");
   } finally {
     if (requestId === routeRequest.current) setResearchPaperLoading(false);
   }
@@ -770,7 +756,7 @@ useEffect(() => {
   let cancelled = false;
   const refreshProfile = async () => {
     try {
-      const response = await fetch(`/api/authors/profile?name=${encodeURIComponent(selectedAuthor.name)}`);
+      const response = await apiFetch(`/api/authors/profile?name=${encodeURIComponent(selectedAuthor.name)}`);
       if (!response.ok) return;
       const profile = await response.json();
       if (!cancelled) setSelectedAuthor(profile);
@@ -982,7 +968,7 @@ const nav = [
     pushBrowserRoute(`/author/${encodeURIComponent(author.name)}`);
     const requestId = routeRequest.current;
     setAuthorsLoading(true);
-    const response = await fetch(`/api/authors/profile?name=${encodeURIComponent(author.name)}`);
+    const response = await apiFetch(`/api/authors/profile?name=${encodeURIComponent(author.name)}`);
     if (!response.ok) throw new Error("Author profile could not be loaded.");
     const profile = await response.json();
     if (requestId === routeRequest.current) setSelectedAuthor(profile);
@@ -1003,11 +989,10 @@ const openEBookDetails = async (book, openReader = false) => {
   setEbookReaderOpen(openReader);
   setEbookReaderError("");
   setEbookReaderLoading(true);
+  setSelectedEbook(book);
 
   try {
-    const response = await fetch(`/api/ebooks/${encodeURIComponent(book._id)}`);
-    if (!response.ok) throw new Error("The eBook could not be loaded from Librentis.");
-    const completeBook = await response.json();
+    const completeBook = await loadCatalogDetail("ebooks", book._id, book);
     if (requestId === ebookReaderRequest.current) setSelectedEbook(completeBook);
   } catch (error) {
     console.error("E-Book reader error:", error);
@@ -1133,16 +1118,17 @@ const restoreBrowserRoute = useCallback(async () => {
     setPage("Books");
     setReaderLoading(readMode);
     try {
-      const response = await fetch(`/api/books/${encodeURIComponent(identity)}`);
-      if (!response.ok) throw new Error("Book details could not be loaded.");
-      const data = await response.json();
+      const data = await loadCatalogDetail("books", identity);
       if (routeId !== routeRequest.current) return;
       setChosen({ ...data, id: data.originalId, cover: data.cover || "", color: data.color || "#e8d8bb", pages: data.pages ?? null, rating: Number(data.rating) || 0, description: data.description || "" });
       setReaderOpen(readMode);
       setReaderText(readMode ? data.fullText || "" : "");
       setReaderLoading(false);
     } catch (error) {
-      if (routeId === routeRequest.current) setReaderError(error.message || "Book details could not be loaded.");
+      if (routeId === routeRequest.current) {
+        setReaderError(error.message || "Book details could not be loaded.");
+        setReaderLoading(false);
+      }
     }
     return;
   }
@@ -1150,15 +1136,16 @@ const restoreBrowserRoute = useCallback(async () => {
     setPage("E-Books");
     setEbookReaderLoading(true);
     try {
-      const response = await fetch(`/api/ebooks/${encodeURIComponent(identity)}`);
-      if (!response.ok) throw new Error("E-Book details could not be loaded.");
-      const book = await response.json();
+      const book = await loadCatalogDetail("ebooks", identity);
       if (routeId !== routeRequest.current) return;
       setSelectedEbook(book);
       setEbookReaderOpen(readMode);
       setEbookReaderLoading(false);
     } catch (error) {
-      if (routeId === routeRequest.current) setEbookReaderError(error.message || "E-Book details could not be loaded.");
+      if (routeId === routeRequest.current) {
+        setEbookReaderError(error.message || "E-Book details could not be loaded.");
+        setEbookReaderLoading(false);
+      }
     }
     return;
   }
@@ -1166,15 +1153,16 @@ const restoreBrowserRoute = useCallback(async () => {
     setPage("Research Papers");
     setResearchPaperLoading(true);
     try {
-      const response = await fetch(`/api/research-papers/${encodeURIComponent(identity)}`);
-      if (!response.ok) throw new Error("Research paper details could not be loaded.");
-      const paper = await response.json();
+      const paper = await loadCatalogDetail("papers", identity);
       if (routeId !== routeRequest.current) return;
       setSelectedResearchPaper(paper);
       setResearchReaderOpen(readMode);
       setResearchPaperLoading(false);
-    } catch {
-      if (routeId === routeRequest.current) setResearchPaperLoading(false);
+    } catch (error) {
+      if (routeId === routeRequest.current) {
+        setResearchPaperLoading(false);
+        console.error("Research paper detail error:", error);
+      }
     }
     return;
   }
@@ -1182,7 +1170,7 @@ const restoreBrowserRoute = useCallback(async () => {
     setPage("Authors");
     setAuthorsLoading(true);
     try {
-      const response = await fetch(`/api/authors/profile?name=${encodeURIComponent(identity)}`);
+      const response = await apiFetch(`/api/authors/profile?name=${encodeURIComponent(identity)}`);
       if (!response.ok) throw new Error("Author profile could not be loaded.");
       const author = await response.json();
       if (routeId === routeRequest.current) setSelectedAuthor(author);
@@ -1224,7 +1212,7 @@ if (readerOpen && chosen) {
     </main>
   );
 } else if (selectedResearchPaper && researchReaderOpen) {
-  content = <PremiumBookReader key={`paper-${selectedResearchPaper._id}`} item={selectedResearchPaper} readerType="paper" fullText={selectedResearchPaper.fullText} onBack={closeResearchReader} />;
+  content = <PremiumBookReader key={`paper-${selectedResearchPaper._id}`} item={selectedResearchPaper} readerType="paper" fullText={selectedResearchPaper.fullText} loading={researchPaperLoading} onBack={closeResearchReader} />;
 } else if (selectedResearchPaper) {
   content = (
     <main className="container detail content-detail-page">

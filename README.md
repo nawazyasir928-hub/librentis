@@ -20,7 +20,27 @@ cd server
 npm.cmd ci
 ```
 
-Keep `server/.env` local. `server/.env.example` documents the backend settings without containing the local secret or API key. The frontend uses same-origin `/api` requests; `.env.example` is included for optional Vite configuration.
+Keep `server/.env` local. `server/.env.example` documents the backend settings without containing the local secret or API key. In local development, Vite proxies same-origin `/api` requests to Express. `.env.example` documents optional Vite API and Socket.IO endpoints for deployed builds.
+
+### Vercel frontend deployment
+
+The frontend uses the existing files in `public/catalog/` for catalog listings, so those continue to load without an API. Item detail routes try the configured API first, then use the matching static catalog record and an exported static full-text file when one is available. The static Vercel frontend cannot connect to the developer laptop's MongoDB or Express server.
+
+Export locally available full text that has an explicit public-domain/open-access rights status before deploying:
+
+```powershell
+node server/exportStaticFullText.js --write
+npm.cmd run build
+```
+
+The exporter is read-only against MongoDB. It writes compressed JSON documents under `public/fulltext/`, refuses to overwrite a non-empty export folder, and includes only `public-domain` books/eBooks and `open-access` research papers. It deliberately leaves records marked `unavailable` or candidate/unverified out of public static files. Commit or otherwise include those generated files in the Vercel source deployment. The app can then load the catalog and those included full texts without a running backend.
+
+For API-backed details beyond the exported, rights-cleared texts, deploy the existing Express API separately to a publicly reachable HTTPS host with authorized access to the intended database, then configure these Vercel project environment variables for Production (and Preview if needed):
+
+- `VITE_API_BASE_URL`: the backend origin, with no `/api` suffix (for example, `https://api.example.com`). The frontend appends its existing `/api/...` routes.
+- `VITE_SOCKET_URL`: the Socket.IO backend origin. Set this to the same backend origin unless realtime is hosted separately.
+
+Configure the backend's `CORS_ORIGINS` with the exact Vercel site origin(s), `COOKIE_SECURE=true` for HTTPS, and the existing backend secrets/database environment values through the host's secret manager. Redeploy the frontend after setting Vite variables because they are embedded at build time. Without `VITE_API_BASE_URL`, the client falls back to static catalog/full-text assets instead of trying to parse Vercel's SPA HTML as JSON. Do not point the deployed frontend at `localhost`.
 
 ## Local development
 
