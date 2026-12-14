@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
-    "test": "node --test test",
+"test": "node --test test/auth.test.js test/catalogRoutes.test.js test/listQuery.test.js test/realtime.test.js test/routeError.test.js",
     "test:integration": "node --test integration-tests/mongodbCrud.integration.test.js"
   },
   "keywords": [],
