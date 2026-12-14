@@ -59,3 +59,8 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+      - name: Build backend Docker image
+        run: docker build -t librentis-backend:ci ./server
+
+      - name: Build frontend Docker image
+        run: docker build -t librentis-frontend:ci .
