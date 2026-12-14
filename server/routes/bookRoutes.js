@@ -14,7 +14,7 @@ const requireAdmin = [createRequireAuth(UserModel), requireRole("admin")];
 // GET all books WITHOUT full text
 router.get("/", async (req, res) => {
   try {
-    const filter = buildListQuery(req, { searchFields: ["title", "author", "category", "description"], exactFields: ["category"] });
+    const filter = buildListQuery(req, { searchFields: ["title", "author", "category", "description", "isbn"], exactFields: ["category"], booleanFields: ["isNew", "trending"], idField: "originalId" });
     const page = readPage(req);
     const query = BookModel.find(filter)
       .select("-fullText")
@@ -24,6 +24,15 @@ router.get("/", async (req, res) => {
 
     setPageHeaders(res, total, page);
     res.json(books);
+  } catch (error) {
+    respondRouteError(res, error);
+  }
+});
+
+router.get("/categories", async (_req, res) => {
+  try {
+    const categories = await BookModel.distinct("category", { category: { $type: "string", $ne: "" } });
+    res.json(categories.sort((left, right) => left.localeCompare(right)));
   } catch (error) {
     respondRouteError(res, error);
   }
@@ -61,7 +70,7 @@ router.put("/:id", ...requireAdmin, async (req, res) => {
     const book = await BookModel.findByIdAndUpdate(
       req.params.id,
       req.body,
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!book) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { escapeRegExp, findEBookSearchMatches, paginateEBookText } from "./ebookReaderUtils.js";
 import { apiFetch, socketEndpoint } from "./apiClient.js";
-import { loadCatalogDetail } from "./catalogContent.js";
+import { loadCatalogDetail, loadCatalogPage } from "./catalogContent.js";
 import verifiedAuthorPhotos from "./verifiedAuthorPhotos.js";
 import "./App.css";
 
@@ -17,6 +17,23 @@ const events = [
   ["The Art of Storytelling","December 12, 2026","Discover story structure, character, and memorable narratives."],
   ["Classic Book Club","December 19, 2026","Join a friendly discussion of a much-loved literary classic."]
 ];
+
+const CATALOG_PAGE_SIZE = 50;
+
+function CatalogPagination({ page, total, onPageChange, label }) {
+  const pageCount = Math.ceil(total / CATALOG_PAGE_SIZE);
+  if (pageCount <= 1) return null;
+  const first = (page - 1) * CATALOG_PAGE_SIZE + 1;
+  const last = Math.min(page * CATALOG_PAGE_SIZE, total);
+
+  return (
+    <nav className="catalog-pagination" aria-label={`${label} pages`}>
+      <button type="button" className="btn outline" onClick={() => onPageChange(page - 1)} disabled={page <= 1}>Previous</button>
+      <span aria-live="polite">Showing {first}–{last} of {total.toLocaleString()} · Page {page} of {pageCount}</span>
+      <button type="button" className="btn outline" onClick={() => onPageChange(page + 1)} disabled={page >= pageCount}>Next</button>
+    </nav>
+  );
+}
 
 function hasDisplayableMetadata(value) {
   if (value === null || value === undefined) return false;
@@ -386,9 +403,12 @@ function App() {
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("All");
   const [sort, setSort] = useState("featured");
+  const [catalogPage, setCatalogPage] = useState(1);
+const [booksTotal, setBooksTotal] = useState(0);
+const [bookCategories, setBookCategories] = useState([]);
   const [chosen, setChosen] = useState(null);
 const [booksData, setBooksData] = useState([]);
-const cats = useMemo(() => ["All", ...new Set(booksData.map((book) => book.category).filter(Boolean))], [booksData]);
+const cats = useMemo(() => ["All", ...bookCategories], [bookCategories]);
   const [readerOpen, setReaderOpen] = useState(false);
   const [ebookReaderOpen, setEbookReaderOpen] = useState(false);
   const [researchReaderOpen, setResearchReaderOpen] = useState(false);
@@ -397,9 +417,11 @@ const [readerLoading, setReaderLoading] = useState(false);
 const [readerError, setReaderError] = useState("");
 const [booksLoading, setBooksLoading] = useState(true);
 const [catalogUnavailable, setCatalogUnavailable] = useState(false);
+const [favs, setFavs] = useState(() => readLocalLibrary("lf-favs", []));
+const [list, setList] = useState(() => readLocalLibrary("lf-list", []));
 
 useEffect(() => {
-  const socket = io(socketEndpoint || undefined, { path: "/socket.io/", transports: ["websocket"], reconnection: true });
+  const socket = io(socketEndpoint || undefined, { path: "/socket.io/", reconnection: true });
   const handleActivity = (activity) => setLibraryActivity(activity);
   const handleConnect = () => setRealtimeStatus("connected");
   const handleDisconnect = () => setRealtimeStatus("reconnecting");
@@ -423,10 +445,27 @@ useEffect(() => {
 
   const loadBooks = async () => {
     try {
-const response = await fetch("/catalog/books.json");
-      if (!response.ok) throw new Error("Books API failed");
-
-      const data = await response.json();
+      const bookSearchIsActive = ["Books", "Categories"].includes(page);
+      const filters = {
+        ...(bookSearchIsActive && cat !== "All" ? { category: cat } : {}),
+        ...(page === "New Arrivals" ? { isNew: true } : {}),
+        ...(page === "Popular Books" ? { trending: true } : {}),
+        ...(page === "Favourites" ? { ids: favs.map(String) } : {}),
+        ...(page === "Reading List" ? { ids: list.map(String) } : {}),
+      };
+      const sortBy = bookSearchIsActive
+        ? ({ featured: "originalId", title: "title", rating: "rating", new: "year" }[sort] || "originalId")
+        : "originalId";
+      const order = bookSearchIsActive && sort === "title" ? "asc" : bookSearchIsActive && sort === "featured" ? "asc" : "desc";
+      const result = await loadCatalogPage("books", {
+        page: catalogPage,
+        limit: CATALOG_PAGE_SIZE,
+        search: bookSearchIsActive ? query : "",
+        filters,
+        sortBy,
+        order,
+      });
+      const data = result.records;
       if (!cancelled) setCatalogUnavailable(false);
 
       const normalizedBooks = data.map((book) => ({
@@ -442,6 +481,10 @@ const response = await fetch("/catalog/books.json");
 
       if (!cancelled && normalizedBooks.length) {
         setBooksData(normalizedBooks);
+        setBooksTotal(result.total);
+      } else if (!cancelled) {
+        setBooksData([]);
+        setBooksTotal(result.total);
       }
     } catch (error) {
       console.error("Books loading error:", error);
@@ -456,6 +499,18 @@ const response = await fetch("/catalog/books.json");
   return () => {
     cancelled = true;
   };
+}, [catalogPage, query, cat, sort, page, favs, list]);
+
+useEffect(() => {
+  let cancelled = false;
+  apiFetch("/api/books/categories")
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Book categories are unavailable.");
+      return response.json();
+    })
+    .then((categories) => { if (!cancelled && Array.isArray(categories)) setBookCategories(categories); })
+    .catch((error) => console.error("Book categories loading error:", error));
+  return () => { cancelled = true; };
 }, []);
 useEffect(() => {
   if (!readerOpen || !chosen?._id) return;
@@ -494,13 +549,6 @@ useEffect(() => {
   };
 }, [readerOpen, chosen?._id, chosen?.fullText]);
 
-  const [favs, setFavs] = useState(() =>
-    readLocalLibrary("lf-favs", [])
-  );
-
-  const [list, setList] = useState(() =>
-    readLocalLibrary("lf-list", [])
-  );
   const [readingListNotice, setReadingListNotice] = useState("");
 
   const [reviews, setReviews] = useState(() =>
@@ -514,7 +562,11 @@ useEffect(() => {
   const [tour, setTour] = useState(0);
   const [menu, setMenu] = useState(false);
   const [ebooks, setEbooks] = useState([]);
-  const [ebooksLoaded, setEbooksLoaded] = useState(false);
+  const [ebooksTotal, setEbooksTotal] = useState(0);
+  const [ebookQuery, setEbookQuery] = useState("");
+  const [ebookCategory, setEbookCategory] = useState("All");
+  const [ebookSort, setEbookSort] = useState("title");
+  const [ebookCategories, setEbookCategories] = useState([]);
   const [selectedEbook, setSelectedEbook] = useState(null);
   const [ebooksLoading, setEbooksLoading] = useState(false);
   const [ebookReaderLoading, setEbookReaderLoading] = useState(false);
@@ -645,15 +697,19 @@ useEffect(() => {
 
 // Research Papers catalogue
 const [researchPapers, setResearchPapers] = useState([]);
-const [researchPapersLoaded, setResearchPapersLoaded] = useState(false);
+const [researchPapersTotal, setResearchPapersTotal] = useState(0);
 const [papersLoading, setPapersLoading] = useState(false);
+const [paperQuery, setPaperQuery] = useState("");
+const [paperSubject, setPaperSubject] = useState("All");
+const [paperSort, setPaperSort] = useState("year");
+const [paperSubjects, setPaperSubjects] = useState([]);
 const [selectedResearchPaper, setSelectedResearchPaper] = useState(null);
 const [researchPaperLoading, setResearchPaperLoading] = useState(false);
 const openResearchPaper = async (paper) => {
-  const requestId = ++routeRequest.current;
   setPage("Research Papers");
   setResearchReaderOpen(false);
   pushBrowserRoute(`/paper/${encodeURIComponent(paper._id)}`);
+  const requestId = routeRequest.current;
   setSelectedResearchPaper(paper);
   setResearchPaperLoading(true);
   try {
@@ -665,9 +721,8 @@ const openResearchPaper = async (paper) => {
     if (requestId === routeRequest.current) setResearchPaperLoading(false);
   }
 };
-  // Load 50 real published research papers
  useEffect(() => {
-  if (page !== "Research Papers" || researchPapersLoaded) return undefined;
+  if (page !== "Research Papers") return undefined;
   let cancelled = false;
 
 
@@ -675,15 +730,16 @@ const openResearchPaper = async (paper) => {
     setPapersLoading(true);
 
     try {
-const response = await fetch("/catalog/research-papers.json");
+      const result = await loadCatalogPage("papers", {
+        page: catalogPage,
+        limit: CATALOG_PAGE_SIZE,
+        search: paperQuery,
+        filters: paperSubject === "All" ? {} : { subject: paperSubject },
+        sortBy: paperSort,
+        order: paperSort === "title" ? "asc" : "desc",
+      });
 
-      if (!response.ok) {
-        throw new Error("Research Papers API failed");
-      }
-
-      const data = await response.json();
-
-      const normalizedPapers = data.map((paper) => ({
+      const normalizedPapers = result.records.map((paper) => ({
         ...paper,
         id: paper.sourceId,
         title: paper.title,
@@ -697,7 +753,7 @@ const response = await fetch("/catalog/research-papers.json");
 
       if (!cancelled) {
         setResearchPapers(normalizedPapers);
-        setResearchPapersLoaded(true);
+        setResearchPapersTotal(result.total);
       }
     } catch (error) {
       console.error("Research Papers loading error:", error);
@@ -717,10 +773,24 @@ const response = await fetch("/catalog/research-papers.json");
   return () => {
     cancelled = true;
   };
-}, [page, researchPapersLoaded]);
+}, [page, catalogPage, paperQuery, paperSubject, paperSort]);
+
+useEffect(() => {
+  if (page !== "Research Papers") return undefined;
+  let cancelled = false;
+  apiFetch("/api/research-papers/subjects")
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Research subjects are unavailable.");
+      return response.json();
+    })
+    .then((subjects) => { if (!cancelled && Array.isArray(subjects)) setPaperSubjects(subjects); })
+    .catch((error) => console.error("Research subjects loading error:", error));
+  return () => { cancelled = true; };
+}, [page]);
 
 // Authors catalogue
 const [authors, setAuthors] = useState([]);
+const [authorsTotal, setAuthorsTotal] = useState(0);
 const [authorsLoading, setAuthorsLoading] = useState(false);
 const [authorQuery, setAuthorQuery] = useState("");
 const [selectedAuthor, setSelectedAuthor] = useState(null);
@@ -730,10 +800,8 @@ const [selectedAuthor, setSelectedAuthor] = useState(null);
   const loadAuthors = async () => {
     setAuthorsLoading(true);
     try {
-const response = await fetch("/catalog/authors.json");
-      if (!response.ok) throw new Error("Authors API failed");
-      const data = await response.json();
-      if (!cancelled) setAuthors(data);
+      const result = await loadCatalogPage("authors", { page: catalogPage, limit: CATALOG_PAGE_SIZE, search: authorQuery });
+      if (!cancelled) { setAuthors(result.records); setAuthorsTotal(result.total); }
     } catch (error) {
       console.error("Authors loading error:", error);
       if (!cancelled) setAuthors([]);
@@ -749,7 +817,7 @@ const response = await fetch("/catalog/authors.json");
     if (refreshTimer) window.clearInterval(refreshTimer);
     if (page === "Authors") window.removeEventListener("focus", loadAuthors);
   };
-}, [page]);
+}, [page, catalogPage, authorQuery]);
 
 useEffect(() => {
   if (!selectedAuthor?.name || page !== "Authors") return undefined;
@@ -774,15 +842,20 @@ useEffect(() => {
 }, [selectedAuthor?.key, selectedAuthor?.name, page]);
 
 useEffect(() => {
-  if (page !== "E-Books" || ebooksLoaded) return undefined;
+  if (page !== "E-Books") return undefined;
   let cancelled = false;
   const loadEbooks = async () => {
     setEbooksLoading(true);
     try {
-const response = await fetch("/catalog/ebooks.json");
-      if (!response.ok) throw new Error("E-Books API failed");
-      const data = await response.json();
-      const normalizedEbooks = data.map((book) => ({
+      const result = await loadCatalogPage("ebooks", {
+        page: catalogPage,
+        limit: CATALOG_PAGE_SIZE,
+        search: ebookQuery,
+        filters: ebookCategory === "All" ? {} : { category: ebookCategory },
+        sortBy: ebookSort,
+        order: ebookSort === "title" ? "asc" : "desc",
+      });
+      const normalizedEbooks = result.records.map((book) => ({
         ...book,
         id: book.openLibraryId,
         title: book.title,
@@ -795,7 +868,7 @@ const response = await fetch("/catalog/ebooks.json");
       }));
       if (!cancelled) {
         setEbooks(normalizedEbooks);
-        setEbooksLoaded(true);
+        setEbooksTotal(result.total);
       }
     } catch (error) {
       console.error("E-Books loading error:", error);
@@ -806,18 +879,22 @@ const response = await fetch("/catalog/ebooks.json");
   };
   loadEbooks();
   return () => { cancelled = true; };
-}, [page, ebooksLoaded]);
+}, [page, catalogPage, ebookQuery, ebookCategory, ebookSort]);
 
-const filtered = useMemo(() => {
-  let results = booksData.filter((book) =>
-    (cat === "All" || book.category === cat) &&
-    `${book.title} ${book.author} ${book.category} ${book.isbn}`.toLowerCase().includes(query.toLowerCase())
-  );
-  if (sort === "title") results.sort((a, b) => a.title.localeCompare(b.title));
-  if (sort === "rating") results.sort((a, b) => b.rating - a.rating);
-  if (sort === "new") results.sort((a, b) => b.year - a.year);
-  return results;
-}, [booksData, query, cat, sort]);
+useEffect(() => {
+  if (page !== "E-Books") return undefined;
+  let cancelled = false;
+  apiFetch("/api/ebooks/categories")
+    .then(async (response) => {
+      if (!response.ok) throw new Error("E-Book categories are unavailable.");
+      return response.json();
+    })
+    .then((categories) => { if (!cancelled && Array.isArray(categories)) setEbookCategories(categories); })
+    .catch((error) => console.error("E-Book categories loading error:", error));
+  return () => { cancelled = true; };
+}, [page]);
+
+const filtered = booksData;
 
 const newestBooks = useMemo(() => [...booksData].sort((a, b) => {
   const dateA = Date.parse(a.updatedAt || a.createdAt || "") || Number(a.year) || 0;
@@ -840,6 +917,7 @@ const newArrivals = useMemo(() => {
 
   const go = p => {
     ebookReaderRequest.current += 1;
+    setCatalogPage(1);
     pushBrowserRoute(`/page/${encodeURIComponent(p)}`);
     setPage(p);
     setChosen(null);
@@ -963,10 +1041,11 @@ const nav = [
     </div>
   );
  const openAuthorProfile = async (author) => {
+  let requestId;
   try {
     setPage("Authors");
     pushBrowserRoute(`/author/${encodeURIComponent(author.name)}`);
-    const requestId = routeRequest.current;
+    requestId = routeRequest.current;
     setAuthorsLoading(true);
     const response = await apiFetch(`/api/authors/profile?name=${encodeURIComponent(author.name)}`);
     if (!response.ok) throw new Error("Author profile could not be loaded.");
@@ -1527,6 +1606,9 @@ page === "Popular Books" ? booksData.filter(b => b.trending) :
 page === "Favourites" ? booksData.filter(b => favs.includes(b.id)) :
 page === "Reading List" ? booksData.filter(b => list.includes(b.id)) :
       filtered;
+    const bookPageCount = Math.max(1, Math.ceil(booksTotal / CATALOG_PAGE_SIZE));
+    const visibleBookPage = Math.min(catalogPage, bookPageCount);
+    const visibleBooks = a;
 
     content = (
       <main className="container catalog">
@@ -1549,15 +1631,15 @@ page === "Reading List" ? booksData.filter(b => list.includes(b.id)) :
           <div className="tools">
             <input
               value={query}
-              onChange={e => setQuery(e.target.value)}
+              onChange={e => { setQuery(e.target.value); setCatalogPage(1); }}
               placeholder="Search by title, author, ISBN or subject..."
             />
 
-            <select value={cat} onChange={e => setCat(e.target.value)}>
+            <select value={cat} onChange={e => { setCat(e.target.value); setCatalogPage(1); }}>
               {cats.map(c => <option key={c}>{c}</option>)}
             </select>
 
-            <select value={sort} onChange={e => setSort(e.target.value)}>
+            <select value={sort} onChange={e => { setSort(e.target.value); setCatalogPage(1); }}>
               <option value="featured">Featured</option>
               <option value="title">Title A-Z</option>
               <option value="rating">Top rated</option>
@@ -1569,7 +1651,7 @@ page === "Reading List" ? booksData.filter(b => list.includes(b.id)) :
         {page === "Categories" && (
           <div className="pills">
             {cats.slice(1).map(c => (
-              <button key={c} onClick={() => { setCat(c); setPage("Books"); }}>
+              <button key={c} onClick={() => { setCat(c); setPage("Books"); setCatalogPage(1); }}>
                 {c}
               </button>
             ))}
@@ -1577,12 +1659,18 @@ page === "Reading List" ? booksData.filter(b => list.includes(b.id)) :
         )}
 
         <p className="result-count">
-          {a.length.toLocaleString()} {a.length === 1 ? "book" : "books"} in this view
+          {booksTotal.toLocaleString()} {booksTotal === 1 ? "book" : "books"} in this view
         </p>
 
 {booksLoading && booksData.length === 0 ? (
   <div className="empty" role="status"><h3>Loading the catalog…</h3><p>Gathering available titles.</p></div>
-) : grid(a)}
+) : (
+  <>
+    <CatalogPagination page={visibleBookPage} total={booksTotal} onPageChange={setCatalogPage} label="Books" />
+    {grid(visibleBooks)}
+    <CatalogPagination page={visibleBookPage} total={booksTotal} onPageChange={setCatalogPage} label="Books" />
+  </>
+)}
       </main>
     );
   }
@@ -1742,6 +1830,9 @@ page === "Reading List" ? booksData.filter(b => list.includes(b.id)) :
 
 
 else if (page === "E-Books") {
+  const ebookPageCount = Math.max(1, Math.ceil(ebooksTotal / CATALOG_PAGE_SIZE));
+  const visibleEbookPage = Math.min(catalogPage, ebookPageCount);
+  const visibleEbooks = ebooks;
   content = (
     <main className="container content">
       <div className="page-title">
@@ -1754,10 +1845,23 @@ else if (page === "E-Books") {
         <div><small className="eyebrow">READ AT YOUR PACE</small><strong>A whole library, wherever you are.</strong></div>
       </div>
 
+      <div className="tools">
+        <input type="search" value={ebookQuery} onChange={(event) => { setEbookQuery(event.target.value); setCatalogPage(1); }} placeholder="Search e-books by title, author or subject..." aria-label="Search e-books" />
+        <select value={ebookCategory} onChange={(event) => { setEbookCategory(event.target.value); setCatalogPage(1); }} aria-label="Filter e-books by category">
+          <option value="All">All categories</option>
+          {ebookCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+        </select>
+        <select value={ebookSort} onChange={(event) => { setEbookSort(event.target.value); setCatalogPage(1); }} aria-label="Sort e-books">
+          <option value="title">Title A–Z</option>
+          <option value="year">Newest</option>
+          <option value="author">Author</option>
+        </select>
+      </div>
+
       <p className="result-count">
         {ebooksLoading
-          ? `Loading books... ${ebooks.length} loaded`
-          : `${ebooks.length.toLocaleString()} E-Books loaded`}
+          ? `Loading books... ${ebooksTotal.toLocaleString()} found`
+          : `${ebooksTotal.toLocaleString()} E-Books found`}
       </p>
 
       {ebooksLoading && ebooks.length === 0 ? (
@@ -1766,8 +1870,10 @@ else if (page === "E-Books") {
           <p>Please wait while book covers and details are fetched.</p>
         </div>
       ) : ebooks.length > 0 ? (
+        <>
+        <CatalogPagination page={visibleEbookPage} total={ebooksTotal} onPageChange={setCatalogPage} label="E-Books" />
         <div className="book-grid">
-   {ebooks.map(book => (
+   {visibleEbooks.map(book => (
             <article className="book-card" key={book.id}>
               <div className="book-art" style={{ height: "300px", padding: "12px" }}>
                 <EBookCover book={book} />
@@ -1788,6 +1894,8 @@ else if (page === "E-Books") {
             </article>
           ))}
         </div>
+        <CatalogPagination page={visibleEbookPage} total={ebooksTotal} onPageChange={setCatalogPage} label="E-Books" />
+        </>
       ) : (
         <div className="empty">
           <h3>No E-Books loaded</h3>
@@ -1802,6 +1910,9 @@ else if (page === "E-Books") {
 
 else if (page === "Research Papers") {
   const papers = researchPapers;
+  const paperPageCount = Math.max(1, Math.ceil(researchPapersTotal / CATALOG_PAGE_SIZE));
+  const visiblePaperPage = Math.min(catalogPage, paperPageCount);
+  const visiblePapers = papers;
   content = (
     <main className="container content">
       <div className="page-title"><small className="eyebrow">ACADEMIC COLLECTION</small><h1>Research <em>Papers.</em></h1><p>Explore academic research, technology and knowledge.</p></div>
@@ -1809,10 +1920,25 @@ else if (page === "Research Papers") {
         <img src="/images/optimized/study-desk-optimized.jpg" alt="Books and notes arranged on a research desk" loading="lazy" />
         <div><small className="eyebrow">IDEAS IN DEPTH</small><strong>Explore knowledge, evidence, and discovery.</strong></div>
       </div>
+      <div className="tools">
+        <input type="search" value={paperQuery} onChange={(event) => { setPaperQuery(event.target.value); setCatalogPage(1); }} placeholder="Search papers by title, author or description..." aria-label="Search research papers" />
+        <select value={paperSubject} onChange={(event) => { setPaperSubject(event.target.value); setCatalogPage(1); }} aria-label="Filter research papers by subject">
+          <option value="All">All subjects</option>
+          {paperSubjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
+        </select>
+        <select value={paperSort} onChange={(event) => { setPaperSort(event.target.value); setCatalogPage(1); }} aria-label="Sort research papers">
+          <option value="year">Newest</option>
+          <option value="title">Title A–Z</option>
+          <option value="author">Author</option>
+        </select>
+      </div>
+      <p className="result-count">{researchPapersTotal.toLocaleString()} research papers found</p>
       {researchPaperLoading && <div className="empty"><p>Opening the research paper...</p></div>}
       {papersLoading && papers.length === 0 ? <div className="empty"><h3>Loading research papers...</h3></div> : papers.length > 0 ? (
+        <>
+        <CatalogPagination page={visiblePaperPage} total={researchPapersTotal} onPageChange={setCatalogPage} label="Research papers" />
         <div className="book-grid research-grid">
-          {papers.map((paper) => (
+          {visiblePapers.map((paper) => (
             <article className="book-card research-card" key={paper._id}>
               <div className="research-art"><ResearchPaperCover paper={paper} /></div>
               <div className="book-info research-info">
@@ -1826,14 +1952,17 @@ else if (page === "Research Papers") {
             </article>
           ))}
         </div>
+        <CatalogPagination page={visiblePaperPage} total={researchPapersTotal} onPageChange={setCatalogPage} label="Research papers" />
+        </>
       ) : <div className="empty"><h3>No research papers available</h3></div>}
     </main>
   );
 }
 else if (page === "Authors") {
-  const visibleAuthors = authors.filter((author) =>
-    author.name.toLocaleLowerCase().includes(authorQuery.trim().replace(/\s+/g, " ").toLocaleLowerCase())
-  );
+  const visibleAuthors = authors;
+  const authorPageCount = Math.max(1, Math.ceil(authorsTotal / CATALOG_PAGE_SIZE));
+  const visibleAuthorPage = Math.min(catalogPage, authorPageCount);
+  const authorsOnPage = visibleAuthors;
   content = (
     <main className="container content authors-directory">
       <div className="page-title">
@@ -1843,14 +1972,16 @@ else if (page === "Authors") {
       </div>
       <label className="author-search-wrap">
         <span>Search authors</span>
-        <input type="search" value={authorQuery} onChange={(event) => setAuthorQuery(event.target.value)} placeholder="Search by author name" aria-label="Search authors by name" />
+        <input type="search" value={authorQuery} onChange={(event) => { setAuthorQuery(event.target.value); setCatalogPage(1); }} placeholder="Search by author name" aria-label="Search authors by name" />
       </label>
-      <p className="result-count">{authorsLoading ? "Loading authors..." : `${visibleAuthors.length} ${visibleAuthors.length === 1 ? "author" : "authors"} in the catalog`}</p>
+      <p className="result-count">{authorsLoading ? "Loading authors..." : `${authorsTotal.toLocaleString()} ${authorsTotal === 1 ? "author" : "authors"} in the catalog`}</p>
       {authorsLoading && authors.length === 0 ? (
         <div className="empty"><h3>Loading authors...</h3><p>Finding authors from the available catalog.</p></div>
       ) : visibleAuthors.length ? (
+        <>
+        <CatalogPagination page={visibleAuthorPage} total={authorsTotal} onPageChange={setCatalogPage} label="Authors" />
         <div className="author-directory-grid">
-          {visibleAuthors.map((author) => (
+          {authorsOnPage.map((author) => (
             <article className="author-directory-card" key={author.key}>
               <button className="author-card-main" onClick={() => openAuthorProfile(author)}>
                 <span className="author-card-photo" style={{ "--author-hue": getNameHue(author.name) }}><AuthorPhoto author={author} /></span>
@@ -1865,6 +1996,8 @@ else if (page === "Authors") {
             </article>
           ))}
         </div>
+        <CatalogPagination page={visibleAuthorPage} total={authorsTotal} onPageChange={setCatalogPage} label="Authors" />
+        </>
       ) : (
         <div className="empty"><h3>{authorQuery ? "No authors match your search" : "No authors available yet"}</h3><p>{authorQuery ? "Try another name." : "Authors will appear when Books or E-Books are available in the catalog."}</p></div>
       )}

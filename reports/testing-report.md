@@ -1,74 +1,49 @@
-# Librentis LHPK6019 Test Report
+﻿# Librentis LHPK6019 test and verification report
 
-**Environment:** local Librentis app, Node.js 26.13.1, backend test fixtures in memory, existing MongoDB `librentis` for read-only system checks, Docker frontend at `http://localhost:8080/`.
+**Test date:** 2026-12-14. **Environment:** local Windows workspace, Node.js 26.13.1, Vite 5174, Express 51843, and `mongodb://127.0.0.1:27017/librentis`.
 
-**Data safety:** CRUD integration tests use an in-memory adapter with the real Mongoose schemas and actual Express routes. They do not connect to the live catalog. System checks use reads plus deliberately unauthorized/invalid requests. No successful write request was sent to MongoDB.
+## Test plan and actual results
 
-## Automated backend tests
+| Area / case | Expected result | Actual result | Status |
+|---|---|---|---|
+| Read-only database count check | Database `librentis` retains all required records | Books 1,115; EBooks 1,086; Research Papers 327; Authors 674; Users 0 | PASS |
+| Catalog list APIs | HTTP 200 and complete list counts | Books 1,115; EBooks 1,086; Papers 327; Authors 674 | PASS |
+| Detail/full-text APIs | Sample IDs return fullText strings | Book 191,850 bytes; EBook 278,200 bytes; Paper 24,443 bytes | PASS |
+| Search/filter/pagination | Search is literal; filters are exact; page limit/count metadata is correct | Search/filter browser flow passed; `page=1&limit=1` returns one book and total 1,115 | PASS |
+| Auth and validation | Sessions validate; bad input is rejected; unauthorized access is denied | Auth lifecycle, role checks, invalid registration, anonymous routes all pass | PASS |
+| Catalog CRUD route suite | Create/read/update/delete; invalid and duplicate input handled | Four resource routers are exercised with isolated memory models and real schemas; duplicates return 409 | PASS |
+| Two-client Socket.IO event | Both clients receive one matching authorized activity event; bad origin and anonymous write fail | Ephemeral Socket.IO server with two WebSocket clients; event assertions pass | PASS |
+| Frontend user journeys | Full catalog totals remain reachable; bounded pages and detail/reader/profile routes work | Edge browser verified Books page 1/2, search/filter reset, 50 visible cards per catalog page, totals of 1,115 / 1,086 / 327 / 674, Book/eBook readers, Paper detail, and Author profile | PASS |
+| Vite proxy/runtime | API and realtime reach backend 51843 | Four API totals match; Socket.IO polling handshake upgrades to WebSocket | PASS |
+| Production frontend build | Vite production build exits successfully | `npm.cmd run build`: PASS | PASS |
+| Static analysis | Oxlint reports no diagnostics within the configured scope | `npm.cmd run lint`: PASS. OXC core checks cover all source; configured React/OXC checks run on source excluding the large App.jsx and its backup | PASS WITH SCOPE LIMIT |
+| Coverage | Record available automated coverage | 82.14% lines, 65.52% branches, 83.58% functions from `node --test --experimental-test-coverage` | RECORDED |
+| Docker Compose syntax | Compose config parses without printing environment contents | `docker compose config --quiet`: PASS | PASS |
+| Docker runtime | Both containers healthy and reachable to local MongoDB | NOT RUN: Docker engine access was denied; host MongoDB currently listens on loopback only | BLOCKED |
+| CI workflow | Workflow runs remotely and reports test/build/lint status | Workflow contains install, lint, test, and build steps; no GitHub Actions run was initiated | NOT RUN REMOTELY |
+| Human UAT | Real participants complete scenarios | Checklist remains blank; no participant claims are made | NOT PERFORMED |
+| Lighthouse | Fresh measurements after current changes | Existing raw Lighthouse reports were retained; no new run was made during this pass | NOT RUN THIS PASS |
 
-Command: `npm.cmd test --prefix server`
+## Commands executed
 
-| Test case | Expected result | Actual result |
-|---|---|---|
-| Reject missing or undersized JWT secret | Authentication configuration is rejected | PASS |
-| Save and reload favourites, reading list and review through user routes | In-memory user retains submitted library values | PASS |
-| Verify signed session claims | Issuer, audience, subject and role validate | PASS |
-| Require a session cookie on protected user routes | Anonymous request is rejected | PASS |
-| Enforce admin role | Normal user denied; admin allowed | PASS |
-| Register, login, restore session and logout | In-memory auth lifecycle succeeds; password is hashed | PASS |
-| Book create/read/update/delete and invalid update | Valid operations succeed, invalid schema input returns 400, deleted record returns 404 | PASS |
-| E-Book create/read/update/delete and invalid update | Valid operations succeed, invalid schema input returns 400, deleted record returns 404 | PASS |
-| Escape search and allowlist exact filters | Search metacharacters are literal and unknown filters are ignored | PASS |
-| Clamp page size and allowlist sorting | Page limit is capped and sort field is safe | PASS |
-| Socket.IO two-client authorized book creation | Both WebSocket clients receive the same event; unauthorized write is rejected | PASS |
-| Sanitize route errors | Invalid data maps to client errors without exposing internal details | PASS |
+- `node scripts/inspectMongoReadOnly.cjs` — direct local MongoDB counts; read-only.
+- `node scripts/verifyLiveApis.mjs` — live API, full-text, health, CORS, pagination, and anonymous authorization checks; exit 0.
+- `npm.cmd run lint` — Oxlint configured split run; exit 0.
+- `npm.cmd test` — 12 tests, 12 pass, 0 fail.
+- `node --test --experimental-test-coverage` — 12 tests, 12 pass, coverage above.
+- `npm.cmd run build` — production build; exit 0.
+- `docker compose config --quiet` — configuration validation; exit 0.
 
-**Result: 11 passed, 0 failed, 0 skipped.** CRUD and auth flows use isolated in-memory models. The Socket.IO test starts a real ephemeral Socket.IO server and two WebSocket clients. It also verifies that an untrusted origin is rejected.
+## Data safety and scope
 
-## Read-only live system smoke test
+No live catalogue create/update/delete request was sent. The automated CRUD route tests use isolated in-memory adapters with the actual Mongoose schemas and Express routes; they are not MongoDB-backed integration tests. Direct database checks and live API smoke tests are read-only except for deliberately unauthorized/invalid requests that are rejected before any catalog mutation.
 
-Command: `API_ORIGIN=http://localhost:5001 node scripts/verifyLiveApis.mjs`
+The malformed hosted Mongo URI line in ignored `server/.env` was removed; the remaining configured Mongo URI is local and the backend port is 51843. The parser echoed the malformed URI while rejecting the original Compose configuration. No hosted database connection was made. Rotate the associated provider credential manually.
 
-| Check | Expected result | Actual result |
-|---|---|---|
-| Book, E-Book, Research Paper, Author list APIs | HTTP 200; list data excludes full text | PASS: 1,115 / 1,086 / 327 / 674 records |
-| Sample detail/full-text APIs | HTTP 200 and string full text | PASS: Book 191,850 bytes; E-Book 278,200 bytes; Paper 224,245 bytes |
-| Anonymous catalog write | HTTP 401 | PASS |
-| Invalid record ID | HTTP 400 | PASS |
-| Anonymous saved-library and session requests | HTTP 401 | PASS |
-| Invalid registration payload | HTTP 400 | PASS |
-| Book pagination and count header | One row and total 1,115 | PASS |
-| Health and Mongo connection | HTTP 200, database connected | PASS |
-| CORS allow/deny | Configured frontend allowed; untrusted origin denied | PASS: 200 / 403 |
+Vite's retained terminal log includes transient `ECONNREFUSED`/`ECONNRESET` entries from the deliberate backend stop/restart while aligning the local environment file. After the backend returned healthy, the final API and Socket.IO proxy checks passed; no subsequent proxy errors were observed.
 
-**Result: system smoke script exited 0.** Its unauthorized/invalid POST checks cannot write records. No live catalog CRUD operation was performed.
+The backend test run no longer emits the prior Mongoose reserved `isNew` warning after the schema option was corrected.
 
-## Production build, Docker, and Socket.IO
+## Lighthouse artifacts
 
-- `npm.cmd run build`: PASS; Vite transformed 49 modules. Main bundle: 331.20 kB (98.81 kB gzip); CSS: 83.72 kB (17.10 kB gzip).
-- `docker compose config --quiet`: PASS.
-- `docker compose ps`: backend and frontend both healthy. Host ports: backend 5001, frontend 8080.
-- Socket.IO WebSocket connections: PASS through backend `:5000`, Vite `:5174`, and Docker frontend `:8080`. The two-client event assertion is covered by the automated integration test above.
-- Authentication checks: anonymous `/api/auth/me` returns 401; the registration/login/session/logout lifecycle passes with an in-memory user model. Live database auth writes were not used in this testing run.
-- Read-only Mongo counts: Books 1,115; EBooks 1,086; ResearchPapers 327; stored Authors 1; Users 0. The API-derived Authors Directory returns 674.
-
-## Static analysis and UAT
-
-Oxlint remains unverified: the existing `npm run lint` command did not complete reliably in the earlier audit, so it is not placed in CI and no lint pass is claimed. Backend route syntax checks, tests and builds are separate evidence, not a replacement lint result.
-
-Manual UAT has **not** been performed. Use [manual-uat-checklist.md](manual-uat-checklist.md) with real participants; no participants or outcomes are fabricated here.
-
-## Lighthouse reports
-
-Lighthouse 13.8.0 ran against the production-served Docker URL on Edge. Reports contain the raw category scores and trace data; see `reports/lighthouse/baseline/` and `reports/lighthouse/final/`. The observed payload fell from 3,854 KiB to 2,159 KiB. Mobile LCP varied between runs; use the saved raw reports when discussing the exact measurements.
-
-| Category | Mobile baseline | Mobile final | Desktop baseline | Desktop final |
-|---|---:|---:|---:|---:|
-| Performance | 69 | 71 | 91 | 83 |
-| Accessibility | 94 | 94 | 94 | 94 |
-| Best Practices | 96 | 96 | 96 | 96 |
-| SEO | 92 | 92 | 92 | 92 |
-
-Latest run metrics: mobile FCP 3.3 s, LCP 6.0 s, Speed Index 3.6 s, TBT 10 ms, CLS 0.011; desktop FCP 1.8 s, LCP 1.8 s, Speed Index 1.9 s, TBT 0 ms, CLS 0.012. The hero LCP resource-load delay decreased from about 3.37 s mobile / 3.11 s desktop to about 14 ms / 61 ms. Lighthouse lab values varied between runs, so the report files are the source of record; the desktop performance score was lower in the final run and is not described as an improvement.
-
-Remaining measured opportunities include about 63 KiB unused CSS, about 156 KiB unused JavaScript, and the Books list response at about 713 KiB. The initial-load payload reduction came from deferring non-current catalog requests and using optimized copies of the large site photos. Original photo files were retained.
+Previously generated HTML/JSON Lighthouse reports remain under `reports/lighthouse/`. Their measurements describe those earlier runs, not a new performance measurement of this exact workspace state. Manual UAT evidence is separate and remains unperformed.

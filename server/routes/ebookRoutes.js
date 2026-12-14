@@ -29,6 +29,15 @@ router.get("/", async (req, res) => {
   }
 });
 
+router.get("/categories", async (_req, res) => {
+  try {
+    const categories = await EBookModel.distinct("category", { category: { $type: "string", $ne: "" } });
+    res.json(categories.sort((left, right) => left.localeCompare(right)));
+  } catch (error) {
+    respondRouteError(res, error);
+  }
+});
+
 // GET single E-Book with full text
 router.get("/:id", async (req, res) => {
   try {
@@ -61,7 +70,7 @@ router.put("/:id", ...requireAdmin, async (req, res) => {
     const ebook = await EBookModel.findByIdAndUpdate(
       req.params.id,
       req.body,
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!ebook) {

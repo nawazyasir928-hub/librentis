@@ -21,7 +21,7 @@ app.use((req, res, next) => {
   res.set("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
 });
-app.use(cors({ origin(origin, callback) { if (!origin || allowedOrigins.includes(origin)) return callback(null, true); const error = new Error("Origin is not allowed by CORS."); error.status = 403; return callback(error); }, credentials: true }));
+app.use(cors({ origin(origin, callback) { if (!origin || allowedOrigins.includes(origin)) return callback(null, true); const error = new Error("Origin is not allowed by CORS."); error.status = 403; return callback(error); }, credentials: true, exposedHeaders: ["X-Total-Count", "X-Page", "X-Page-Size"] }));
 app.use(express.json({ limit: "1mb" }));
 
 // Import routes

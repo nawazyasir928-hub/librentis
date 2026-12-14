@@ -1,16 +1,15 @@
-const apiBaseUrl = String(import.meta.env?.VITE_API_BASE_URL || "")
+const configuredApiUrl =
+  import.meta.env?.VITE_API_BASE_URL ||
+  import.meta.env?.VITE_API_URL ||
+  "";
+const apiBaseUrl = String(configuredApiUrl)
   .trim()
-  .replace(/\/+$/, "");
+  .replace(/\/+$/, "")
+  .replace(/\/api$/i, "");
 
 export const socketEndpoint = String(import.meta.env?.VITE_SOCKET_URL || apiBaseUrl).trim();
 
 export async function apiFetch(path, options = {}) {
-  if (import.meta.env?.PROD && !apiBaseUrl) {
-    throw new Error(
-      "The production API URL is not configured. Set VITE_API_BASE_URL to the deployed Librentis backend URL in Vercel."
-    );
-  }
-
   const response = await fetch(`${apiBaseUrl}${path}`, {
     credentials: "include",
     ...options,

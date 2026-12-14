@@ -103,7 +103,7 @@ const bookSchema = new mongoose.Schema(
       default: "",
     },
   },
-  { timestamps: true }
+  { timestamps: true, suppressReservedKeysWarning: true }
 );
 
 module.exports = mongoose.model("Book", bookSchema);

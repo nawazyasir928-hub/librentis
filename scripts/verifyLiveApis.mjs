@@ -1,7 +1,7 @@
-const base = process.env.API_ORIGIN || "http://localhost:5000";
+const base = process.env.API_ORIGIN || "http://127.0.0.1:51843";
 const baseUrl = new URL(base);
 const frontendOrigin = baseUrl.port === "5001" || baseUrl.port === "8080" ? "http://localhost:8080" : "http://localhost:5174";
-const healthUrl = baseUrl.port === "5174" ? "http://localhost:5000/health" : `${base}/health`;
+const healthUrl = baseUrl.port === "5174" ? "http://127.0.0.1:51843/health" : `${base}/health`;
 const resources = ["books", "ebooks", "research-papers", "authors"];
 let expectedBookCount = 0;
 for (const resource of resources) {

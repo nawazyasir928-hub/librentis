@@ -1,10 +1,90 @@
 import { apiFetch } from "./apiClient.js";
 
 const catalogSources = {
-  books: { api: "books", catalog: "books.json", files: "books" },
-  ebooks: { api: "ebooks", catalog: "ebooks.json", files: "ebooks" },
-  papers: { api: "research-papers", catalog: "research-papers.json", files: "research-papers" },
+  books: { api: "books", catalog: "books.json", files: "books", searchFields: ["title", "author", "category", "description", "isbn"] },
+  ebooks: { api: "ebooks", catalog: "ebooks.json", files: "ebooks", searchFields: ["title", "author", "category", "subjects"] },
+  papers: { api: "research-papers", catalog: "research-papers.json", files: "research-papers", searchFields: ["title", "author", "subject", "description"] },
+  authors: { api: "authors", catalog: "authors.json", searchFields: ["name", "bio"] },
 };
+
+function canUseStaticCatalogFallback() {
+  return import.meta.env?.VITE_ALLOW_STATIC_CATALOG_FALLBACK === "true";
+}
+
+function filterStaticRecords(records, source, { search, filters, sortBy, order }) {
+  let result = records.filter((record) => {
+    if (search) {
+      const needle = search.toLocaleLowerCase();
+      const searchable = source.searchFields.map((field) => record[field]).flat().join(" ").toLocaleLowerCase();
+      if (!searchable.includes(needle)) return false;
+    }
+    return Object.entries(filters).every(([field, value]) => {
+      if (field === "ids") return value.map(String).includes(String(record.originalId));
+      if (Array.isArray(value)) return value.map(String).includes(String(record[field]));
+      return String(record[field]).toLocaleLowerCase() === String(value).toLocaleLowerCase();
+    });
+  });
+  if (sortBy) {
+    result = [...result].sort((left, right) => {
+      const a = left[sortBy];
+      const b = right[sortBy];
+      const comparison = typeof a === "number" && typeof b === "number"
+        ? a - b
+        : String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" });
+      return order === "desc" ? -comparison : comparison;
+    });
+  }
+  return result;
+}
+
+/** Prefer the live backend catalog; permit static snapshots only in dev or by explicit opt-in. */
+export async function loadCatalogPage(type, { page = 1, limit = 50, search = "", filters = {}, sortBy = "", order = "asc" } = {}) {
+  const source = catalogSources[type];
+  if (!source) throw new Error(`Unknown catalog type: ${type}`);
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.max(0, Math.min(100, Number(limit) || 0));
+  const params = new URLSearchParams();
+  if (safeLimit) {
+    params.set("page", String(safePage));
+    params.set("limit", String(safeLimit));
+  }
+  if (search.trim()) params.set("search", search.trim());
+  for (const [field, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== null && value !== "") params.set(field, Array.isArray(value) ? value.join(",") : String(value));
+  }
+  if (sortBy) params.set("sortBy", sortBy);
+  if (order) params.set("order", order);
+
+  try {
+    const response = await apiFetch(`/api/${source.api}${params.size ? `?${params}` : ""}`);
+    if (!response.ok) throw new Error(`The ${type} API returned HTTP ${response.status}.`);
+    const records = await response.json();
+    if (!Array.isArray(records)) throw new Error(`The ${type} API returned an invalid catalog.`);
+    return {
+      records,
+      total: Number(response.headers.get("X-Total-Count")) || records.length,
+      page: Number(response.headers.get("X-Page")) || safePage,
+      pageSize: Number(response.headers.get("X-Page-Size")) || records.length,
+    };
+  } catch (apiError) {
+    if (!canUseStaticCatalogFallback()) {
+      throw new Error(`The live ${type} catalog could not be loaded: ${apiError.message}`);
+    }
+    const response = await fetch(`/catalog/${source.catalog}`);
+    if (!response.ok) {
+      throw new Error(`The ${type} API and static catalog are unavailable: ${apiError.message}`);
+    }
+    const allRecords = await response.json();
+    if (!Array.isArray(allRecords)) throw new Error(`The static ${type} catalog is invalid.`);
+    const records = filterStaticRecords(allRecords, source, { search: search.trim(), filters, sortBy, order });
+    const start = safeLimit ? (safePage - 1) * safeLimit : 0;
+    return { records: safeLimit ? records.slice(start, start + safeLimit) : records, total: records.length, page: safePage, pageSize: safeLimit || records.length };
+  }
+}
+
+export async function loadCatalogList(type) {
+  return (await loadCatalogPage(type, { limit: 0 })).records;
+}
 
 function sameIdentity(record, identity) {
   const expected = String(identity);
@@ -64,23 +144,27 @@ export async function loadCatalogDetail(type, identity, fallbackRecord = null) {
 
   let catalogRecord = fallbackRecord;
   if (!catalogRecord || !sameIdentity(catalogRecord, identity)) {
-    try {
-      catalogRecord = await findCatalogRecord(type, identity);
-    } catch {
-      catalogRecord = null;
+    if (canUseStaticCatalogFallback()) {
+      try {
+        catalogRecord = await findCatalogRecord(type, identity);
+      } catch {
+        catalogRecord = null;
+      }
     }
   }
 
   const metadata = { ...(catalogRecord || {}), ...(apiRecord || {}) };
   if (typeof metadata.fullText === "string" && metadata.fullText.trim()) return metadata;
 
-  try {
-    const staticContent = await readStaticFullText(type, identity);
-    if (staticContent && typeof staticContent.fullText === "string" && staticContent.fullText.trim()) {
-      return { ...metadata, ...staticContent };
+  if (canUseStaticCatalogFallback()) {
+    try {
+      const staticContent = await readStaticFullText(type, identity);
+      if (staticContent && typeof staticContent.fullText === "string" && staticContent.fullText.trim()) {
+        return { ...metadata, ...staticContent };
+      }
+    } catch (error) {
+      console.error("Static full-text file could not be read:", error);
     }
-  } catch (error) {
-    console.error("Static full-text file could not be read:", error);
   }
 
   if (Object.keys(metadata).length) return { ...metadata, fullText: "" };

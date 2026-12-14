@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "oxlint src",
+    "lint": "oxlint src --config oxlint-ci.json --threads 1 --ignore-pattern src/App.backup-before-reader-fix.jsx && oxlint src --threads 1 --ignore-pattern src/App.jsx --ignore-pattern src/App.backup-before-reader-fix.jsx",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -5,7 +5,7 @@ function readString(value, maxLength = 120) {
   return value.trim().slice(0, maxLength);
 }
 
-function buildListQuery(req, { searchFields, exactFields = [] }) {
+function buildListQuery(req, { searchFields, exactFields = [], booleanFields = [], idField = "" }) {
   const filter = {};
   const search = readString(req.query.search || req.query.q);
   if (search) {
@@ -15,6 +15,15 @@ function buildListQuery(req, { searchFields, exactFields = [] }) {
   for (const field of exactFields) {
     const value = readString(req.query[field], 80);
     if (value) filter[field] = new RegExp(`^${escapeRegex(value)}$`, "i");
+  }
+  for (const field of booleanFields) {
+    const value = typeof req.query[field] === "string" ? req.query[field].toLowerCase() : "";
+    if (["true", "1"].includes(value)) filter[field] = true;
+    if (["false", "0"].includes(value)) filter[field] = false;
+  }
+  if (idField && typeof req.query.ids === "string") {
+    const ids = req.query.ids.split(",").slice(0, 500);
+    filter[idField] = { $in: ids.length && ids.every((id) => /^\d+$/.test(id)) ? ids.map(Number) : [] };
   }
   if (typeof req.query.fullTextAvailable === "string") {
     if (["true", "1"].includes(req.query.fullTextAvailable.toLowerCase())) filter.fullTextAvailable = true;
@@ -26,7 +35,9 @@ function buildListQuery(req, { searchFields, exactFields = [] }) {
 function readSort(req, allowed, fallback) {
   const key = readString(req.query.sortBy, 40);
   const field = Object.prototype.hasOwnProperty.call(allowed, key) ? allowed[key] : fallback.field;
-  const direction = String(req.query.order || fallback.direction).toLowerCase() === "asc" ? 1 : -1;
+  const direction = req.query.order === undefined
+    ? fallback.direction
+    : String(req.query.order).toLowerCase() === "asc" ? 1 : -1;
   return { [field]: direction };
 }
 

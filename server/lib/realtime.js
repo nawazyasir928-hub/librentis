@@ -5,7 +5,6 @@ let socketServer = null;
 function createRealtimeServer(httpServer, allowedOrigins) {
   const allowed = new Set(allowedOrigins);
   const io = new Server(httpServer, {
-    transports: ["websocket"],
     cors: { origin: allowedOrigins, credentials: true },
     allowRequest(request, callback) {
       const origin = request.headers.origin;
